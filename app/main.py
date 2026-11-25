@@ -10,6 +10,7 @@ from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__
+from .control.api import router as control_router
 from .domain import ConfigError
 from .examples import ALL_FIXTURES, PLAN_EXAMPLES, WHATIF_EXAMPLES
 from .schemas import DrillRequest, StepBody, WhatIfRequest
@@ -21,22 +22,26 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 STATIC_DIR = BASE_DIR / "static"
 
 app = FastAPI(
-    title="业务前缀换路本地演练台",
+    title="网络流量演练台：前缀换路 + 控制帧接纳",
     version=__version__,
     description=(
-        "值班员更换业务前缀转发路径的本地确定性演练工具。\n\n"
-        "**怎么用（推荐在 /docs 里）**：\n"
-        "1. 打开 `POST /api/v1/plans`，点 **Try it out**，用 Request body 的 "
-        "**Examples** 下拉选一个预置场景，再 Execute，一次拿到逐拍表项/缓冲/轨迹。\n"
-        "2. 想真正“逐拍点”：用 `POST /api/v1/sessions` 建会话，再反复调用 "
-        "`POST /api/v1/sessions/{session_id}/step`。\n"
-        "3. 想试“在途包遇上改表”的破坏性后果：用 `POST /api/v1/whatif`。\n\n"
-        "拍语义、容量口径与已知缺项见仓库 README。所有计算都在本地内存中，不连真实设备。"
+        "本地确定性演练工具，含两个相互独立的演练：\n\n"
+        "**一、业务前缀换路（plan / step-by-step / what-if 分组）**：\n"
+        "1. 打开 `POST /api/v1/plans`，用 Request body 的 **Examples** 选预置场景，一次拿到逐拍表项/缓冲/轨迹。\n"
+        "2. 想逐拍点：`POST /api/v1/sessions` 建会话，再反复 `.../step`。\n\n"
+        "**二、控制帧接纳逐拍演练（控制帧演练分组，可视化页 `/control-ui`）**：\n"
+        "1. `POST /api/v1/control/sessions` 建场：选定路径与瓶颈链路、至多 6 个普通帧（入口拍+占线拍数）、"
+        "演练期限（≤12 拍）、普通帧最低送达数、续发次数上限；初始承诺无法兑现则 422 不建场。\n"
+        "2. 逐拍 `.../step` 推进；任意拍可 `.../control-request` 申请控制帧下一拍进入（填占线拍数与最迟送达拍），"
+        "系统以当前进度试算，能同时守住两类送达要求才接纳并采用，否则拒绝且保留原安排与当前拍。\n\n"
+        "拍语义与建模假设见仓库 README。所有计算都在本地内存中，不连真实设备。"
     ),
 )
 
 if STATIC_DIR.exists():
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+app.include_router(control_router)
 
 
 @app.exception_handler(ConfigError)
@@ -66,6 +71,14 @@ def ui() -> FileResponse:
     if not index.exists():
         raise HTTPException(404, "UI 未构建，但 /docs 可完整使用")
     return FileResponse(str(index))
+
+
+@app.get("/control-ui", include_in_schema=False)
+def control_ui() -> FileResponse:
+    page = STATIC_DIR / "control.html"
+    if not page.exists():
+        raise HTTPException(404, "控制帧演练 UI 未构建，但 /docs 可完整使用")
+    return FileResponse(str(page))
 
 
 @app.get("/api/v1/examples", tags=["examples"], summary="全部预置场景 JSON（可复制到 /docs）")

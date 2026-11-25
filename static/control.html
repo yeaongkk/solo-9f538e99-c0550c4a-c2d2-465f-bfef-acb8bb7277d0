@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>控制帧接纳 · 逐拍演练台</title>
+<style>
+  :root { --bd:#d7dce3; --bg:#f5f7fa; --pri:#1f6feb; --ok:#1a7f37; --warn:#9a6700; --bad:#cf222e;
+          --normal:#1f6feb; --control:#8250df; --resume:#bf8700; --idle:#8c959f; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.55 -apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif; background:var(--bg); color:#1f2328; }
+  header { background:#0d1117; color:#fff; padding:14px 22px; display:flex; align-items:baseline; gap:16px; flex-wrap:wrap; }
+  header h1 { font-size:18px; margin:0; }
+  header a { color:#79c0ff; text-decoration:none; font-size:13px; }
+  main { max-width:1240px; margin:0 auto; padding:18px; display:grid; grid-template-columns: 430px 1fr; gap:18px; }
+  @media (max-width: 1000px){ main{ grid-template-columns:1fr; } }
+  .card { background:#fff; border:1px solid var(--bd); border-radius:10px; padding:14px 16px; margin-bottom:16px; }
+  textarea { width:100%; height:300px; font-family:ui-monospace,Menlo,Consolas,monospace; font-size:12px; border:1px solid var(--bd); border-radius:8px; padding:10px; }
+  input,select { width:100%; padding:7px; border:1px solid var(--bd); border-radius:8px; margin:4px 0 8px; }
+  button { border:1px solid var(--pri); background:var(--pri); color:#fff; border-radius:8px; padding:7px 12px; font-size:13px; cursor:pointer; margin:4px 6px 4px 0; }
+  button.secondary { background:#fff; color:var(--pri); }
+  button.ghost { border-color:var(--bd); background:#fff; color:#1f2328; }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  .muted { color:#656d76; font-size:12px; }
+  .ok { color:var(--ok); } .bad { color:var(--bad); } .warn { color:var(--warn); }
+  .badge { display:inline-block; padding:1px 8px; border-radius:999px; font-size:12px; border:1px solid var(--bd); margin-right:6px; }
+  .badge.normal { background:#ddf4ff; border-color:#1f6feb55; }
+  .badge.control { background:#fbefff; border-color:#8250df55; }
+  .badge.resume { background:#fff8c5; border-color:#bf870055; }
+  .badge.idle { background:#eaeef2; }
+  table { border-collapse:collapse; width:100%; font-size:12px; margin:6px 0; }
+  th,td { border:1px solid #e6e9ee; padding:4px 7px; text-align:left; }
+  .gantt { display:grid; gap:4px; margin:8px 0; }
+  .grow { display:grid; grid-template-columns: 64px 1fr; align-items:center; gap:8px; }
+  .track { display:grid; grid-auto-flow:column; grid-auto-columns:minmax(34px,1fr); gap:2px; }
+  .cell { border-radius:5px; color:#fff; font-size:11px; text-align:center; padding:3px 0; min-height:24px; display:flex; align-items:center; justify-content:center; }
+  .cell.normal { background:var(--normal); } .cell.control { background:var(--control); }
+  .cell.resume { background:var(--resume); } .cell.idle { background:#eaeef2; color:#57606a; }
+  .tickaxis { display:grid; grid-auto-flow:column; grid-auto-columns:minmax(34px,1fr); gap:2px; font-size:10px; color:#656d76; text-align:center; margin-left:72px; }
+  .tickcard { border:1px solid var(--bd); border-radius:10px; padding:10px 12px; margin:8px 0; }
+  .tickcard.latest { outline:2px solid var(--pri); }
+  .violation { border-left:3px solid var(--bad); background:#fff5f5; padding:6px 10px; margin:6px 0; border-radius:0 8px 8px 0; font-size:13px; }
+  .accepted { border-left:3px solid var(--ok); background:#f0fff4; padding:6px 10px; margin:6px 0; border-radius:0 8px 8px 0; font-size:13px; }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:end; }
+  .row > div { flex:1; min-width:110px; }
+  pre.diag { white-space:pre-wrap; background:#fff8c533; border:1px solid #d4a72c66; border-radius:8px; padding:10px; font-size:12.5px; }
+  .legend span { margin-right:10px; font-size:12px; }
+  .dot { display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:4px; vertical-align:middle; }
+</style>
+</head>
+<body>
+<header>
+  <h1>控制帧接纳 · 逐拍演练台</h1>
+  <a href="/docs" target="_blank">Swagger /docs</a>
+  <a href="/control-ui" target="_blank">本页</a>
+  <a href="/ui" target="_blank">前缀换路演练台</a>
+  <a href="/health" target="_blank">/health</a>
+  <span style="flex:1"></span>
+  <span class="muted" style="color:#9da7b3">纯本地内存计算 · 每拍瓶颈至多一帧 · 控制帧连续 · 普通帧可暂停续发</span>
+</header>
+
+<main>
+  <section>
+    <div class="card">
+      <label class="muted">预置场景</label>
+      <select id="fixtureSelect"></select>
+      <div class="row">
+        <button class="secondary" id="loadFixture">载入到输入框</button>
+        <button class="ghost" id="previewBtn">只试算基准（不建场）</button>
+      </div>
+      <textarea id="body" spellcheck="false"></textarea>
+      <button id="createBtn">建场（初始承诺失败则 422 不建场）</button>
+      <div id="createMsg"></div>
+    </div>
+
+    <div class="card" id="sessionCard" style="display:none">
+      <h3 style="margin:4px 0">会话 <span id="sid" class="muted"></span></h3>
+      <div class="row">
+        <button id="stepBtn">推进一拍</button>
+        <button class="ghost" id="runBtn">一次跑完</button>
+        <button class="secondary" id="refreshBtn">刷新状态</button>
+      </div>
+      <hr style="border:none;border-top:1px solid var(--bd);margin:12px 0">
+      <h4 style="margin:6px 0">申请控制帧（下一拍进入）</h4>
+      <div class="row">
+        <div><label class="muted">占线拍数（连续发完）</label><input id="cBusy" type="number" value="1" min="1"></div>
+        <div><label class="muted">最迟送达拍</label><input id="cLatest" type="number" value="5" min="1"></div>
+      </div>
+      <button id="applyBtn">申请并试算接纳</button>
+      <div id="applyMsg"></div>
+    </div>
+
+    <div class="card">
+      <h4 style="margin:4px 0">规则口径</h4>
+      <ul class="muted" style="padding-left:18px;margin:6px 0">
+        <li>瓶颈每拍最多供一帧占用；普通帧按到达顺序、同拍按输入顺序（FIFO）。</li>
+        <li>控制帧进入后必须连续发完，不可暂停；一场最多接纳一个。</li>
+        <li>普通帧可被暂停，续发前多占一拍（续发开销，占瓶颈但不推进）。</li>
+        <li>整帧过瓶颈的下一拍才进入下游，按原规则每拍逐跳转发或送达。</li>
+        <li>试算同时守住“普通帧最低送达数 + 续发上限”与“控制帧最迟送达拍”才接纳。</li>
+        <li>拒绝时保留原安排与当前拍；基准排程送不满最低送达数则不建场。</li>
+      </ul>
+    </div>
+  </section>
+
+  <section>
+    <div class="card" id="overviewCard" style="display:none">
+      <h3 style="margin:4px 0">路径与瓶颈</h3>
+      <div id="pathView"></div>
+      <div id="summaryView"></div>
+      <p class="legend muted" style="margin-bottom:0">
+        <span><i class="dot" style="background:var(--normal)"></i>普通帧服务</span>
+        <span><i class="dot" style="background:var(--control)"></i>控制帧连续占用</span>
+        <span><i class="dot" style="background:var(--resume)"></i>续发开销</span>
+        <span><i class="dot" style="background:#eaeef2"></i>空转</span>
+      </p>
+    </div>
+
+    <div class="card" id="ganttCard" style="display:none">
+      <h3 style="margin:4px 0">瓶颈逐拍占用（Gantt）</h3>
+      <div class="tickaxis" id="tickAxis"></div>
+      <div class="gantt" id="gantt"></div>
+    </div>
+
+    <div class="card" id="framesCard" style="display:none">
+      <h3 style="margin:4px 0">各帧占线/续发/实际送达拍</h3>
+      <div id="framesView"></div>
+    </div>
+
+    <div class="card" id="ticksCard" style="display:none">
+      <h3 style="margin:4px 0">逐拍详情</h3>
+      <div id="ticksView"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+const API = "/api/v1/control";
+let sessionId = null;
+let lastDetail = null;
+
+async function getJSON(url, opts){
+  const r = await fetch(url, opts);
+  const data = await r.json().catch(()=>({}));
+  if(!r.ok) throw {status:r.status, data};
+  return data;
+}
+function esc(s){ return String(s??"").replace(/[&<>"]/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+
+async function loadFixtures(){
+  const data = await getJSON(API+"/examples");
+  const sel = document.getElementById("fixtureSelect");
+  sel.innerHTML = "";
+  for(const [k,v] of Object.entries(data.fixtures)){
+    if(k.endsWith("_apply")) continue;
+    const o = document.createElement("option");
+    o.value = k; o.textContent = k;
+    sel.appendChild(o);
+  }
+  sel.onchange = ()=>{ document.getElementById("body").value = JSON.stringify(data.fixtures[sel.value], null, 2); };
+  const first = Object.keys(data.fixtures).find(k=>!k.endsWith("_apply"));
+  document.getElementById("body").value = JSON.stringify(data.fixtures[first], null, 2);
+}
+document.getElementById("loadFixture").onclick = ()=>document.getElementById("fixtureSelect").onchange();
+
+function bodyJSON(){ return JSON.parse(document.getElementById("body").value); }
+
+document.getElementById("previewBtn").onclick = async ()=>{
+  const msg = document.getElementById("createMsg");
+  try{
+    const data = await getJSON(API+"/drills/preview", {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(bodyJSON())});
+    lastDetail = {bottleneck:data.bottleneck, summary:data.summary,
+                  full_timeline:data.timeline, planned_frames:data.frames,
+                  frames:data.frames, ticks:data.ticks, current_tick:0};
+    render(lastDetail);
+    msg.innerHTML = data.commitment_holds
+      ? `<div class="accepted">基准承诺可兑现：期限内送达 ${data.summary.normal_delivered_in_horizon}/${data.summary.normal_total}</div>`
+      : `<div class="violation">初始承诺无法兑现：${esc((data.reasons||[]).join("；"))}</div>`;
+  }catch(e){ msg.innerHTML = `<div class="violation">${esc(JSON.stringify(e.data?.detail??e))}</div>`; }
+};
+
+document.getElementById("createBtn").onclick = async ()=>{
+  const msg = document.getElementById("createMsg");
+  try{
+    const data = await getJSON(API+"/sessions", {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(bodyJSON())});
+    sessionId = data.session_id;
+    document.getElementById("sessionCard").style.display="block";
+    document.getElementById("sid").textContent = sessionId;
+    msg.innerHTML = `<div class="accepted">已建场，期限 ${data.horizon} 拍；基准承诺可兑现。</div>`;
+    await refresh();
+  }catch(e){
+    sessionId = null;
+    document.getElementById("sessionCard").style.display="none";
+    msg.innerHTML = `<div class="violation">不建场：${esc((e.data?.detail??[]).join?.("；") ?? JSON.stringify(e.data?.detail??e))}</div>`;
+  }
+};
+
+document.getElementById("stepBtn").onclick = async ()=>{
+  try{ await getJSON(`${API}/sessions/${sessionId}/step`, {method:"POST",headers:{"Content-Type":"application/json"},body:"{}"}); await refresh(); }
+  catch(e){ alert(JSON.stringify(e.data?.detail??e)); }
+};
+document.getElementById("runBtn").onclick = async ()=>{
+  try{ await getJSON(`${API}/sessions/${sessionId}/run`, {method:"POST"}); await refresh(); }
+  catch(e){ alert(JSON.stringify(e.data?.detail??e)); }
+};
+document.getElementById("refreshBtn").onclick = refresh;
+
+document.getElementById("applyBtn").onclick = async ()=>{
+  const msg = document.getElementById("applyMsg");
+  const payload = { busy_ticks: Number(document.getElementById("cBusy").value),
+                    latest_delivery: Number(document.getElementById("cLatest").value) };
+  try{
+    const data = await getJSON(`${API}/sessions/${sessionId}/control-request`,
+      {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
+    if(data.accepted){
+      msg.innerHTML = `<div class="accepted">接纳：控制帧第 ${data.enter_tick} 拍进入、连占 ${data.busy_ticks} 拍；已采用该安排（已执行拍不变）。</div>`;
+    }else{
+      msg.innerHTML = `<div class="violation">拒绝（保留原安排与当前拍）：${esc((data.reasons||[]).join("；"))}</div>`;
+    }
+    await refresh();
+  }catch(e){ msg.innerHTML = `<div class="violation">${esc(JSON.stringify(e.data?.detail??e))}</div>`; }
+};
+
+async function refresh(){
+  if(!sessionId) return;
+  lastDetail = await getJSON(`${API}/sessions/${sessionId}`);
+  render(lastDetail);
+}
+
+function kindClass(k){ return k; }
+function render(d){
+  document.getElementById("overviewCard").style.display="block";
+  document.getElementById("ganttCard").style.display="block";
+  document.getElementById("framesCard").style.display="block";
+  document.getElementById("ticksCard").style.display="block";
+
+  // 路径与瓶颈
+  const b = d.bottleneck;
+  document.getElementById("pathView").innerHTML =
+    `<div>${b.path.map((n,i)=> esc(n) + (i<b.path.length-1
+        ? (i===b.bottleneck_index ? ' <b class="bad">→[瓶颈]→</b> ' : ' → ') : "")).join("")}</div>`+
+    `<p class="muted" style="margin:6px 0">瓶颈链路 <b>${esc(b.bottleneck_link.from)}→${esc(b.bottleneck_link.to)}</b>；`+
+    `下游还有 ${b.downstream_hops} 跳（${esc((b.downstream_nodes||[]).join("→")||"无，末链路")}）。${esc(b.delivery_rule_zh)}</p>`;
+
+  // 汇总：会话详情用 planned_summary（全程计划），preview 用 summary
+  const s = d.planned_summary || d.summary;
+  const cur = d.current_tick ?? 0;
+  document.getElementById("summaryView").innerHTML =
+    `<span class="badge">当前拍 ${cur}/${s.horizon}</span>`+
+    `<span class="badge normal">普通帧期限内送达 ${s.normal_delivered_in_horizon}/${s.normal_total}（要求≥${s.min_delivered_required}）</span>`+
+    `<span class="badge resume">续发 ${s.resumes_used}/${s.max_resumes}</span>`+
+    `<span class="badge control">控制帧 ${s.control_admitted?"已接纳":"未接纳"}${s.control_delivery_tick?("·送达拍"+s.control_delivery_tick):""}</span>`+
+    (s.commitment_holds ? `<p class="ok" style="margin:6px 0">${cur===0?"基准承诺可兑现":"当前安排下两类送达要求均可守住"}</p>`
+      : `<div class="violation">${esc((s.violation_reasons||[]).join("；"))}</div>`);
+
+  // Gantt：用全程计划时间线（含尚未执行的后续拍）
+  const horizon = s.horizon;
+  const tl = d.full_timeline || d.timeline || [];
+  document.getElementById("tickAxis").innerHTML = Array.from({length:horizon},(_,i)=>`<div>${i+1}</div>`).join("");
+  const rows = [];
+  // 瓶颈总占用行
+  rows.push(`<div class="grow"><b>瓶颈</b><div class="track">${tl.map(t=>
+    `<div class="cell ${kindClass(t.occupant_kind)}" title="第${t.tick}拍 ${esc(t.occupant_kind_zh)} ${esc(t.frame_id??"")}">${esc(t.frame_id??"·")}</div>`).join("")}</div></div>`);
+  // 各帧逐拍轨道（用全程计划帧数据；preview 无 planned_frames 时退回 frames）
+  const frames = d.planned_frames || d.frames || [];
+  frames.forEach(f=>{
+    const cells = [];
+    for(let t=1;t<=horizon;t++){
+      let cls="idle", label="";
+      if((f.service_ticks||[]).includes(t)){ cls = f.kind==="control" ? "control" : "normal"; label=f.frame_id; }
+      if((f.overhead_ticks||[]).includes(t)){ cls="resume"; label="续"; }
+      if((f.paused_ticks||[]).includes(t)){ cls="control"; label="停"; }
+      cells.push(`<div class="cell ${cls}" title="第${t}拍">${label}</div>`);
+    }
+    rows.push(`<div class="grow"><span class="badge ${f.kind==='control'?'control':'normal'}">${esc(f.frame_id)}</span><div class="track">${cells.join("")}</div></div>`);
+  });
+  document.getElementById("gantt").innerHTML = rows.join("");
+
+  // 帧表（全程计划）
+  document.getElementById("framesView").innerHTML = `<table>
+    <tr><th>帧</th><th>类型</th><th>入口拍</th><th>占线拍</th><th>服务拍</th><th>续发开销拍</th><th>暂停拍</th><th>过瓶颈拍</th><th>实际送达拍</th><th>状态</th></tr>
+    ${frames.map(f=>`<tr>
+      <td>${esc(f.frame_id)}</td><td>${f.kind==='control'?'<span class="badge control">控制</span>':'<span class="badge normal">普通</span>'}</td>
+      <td>${f.entry_tick}</td><td>${f.busy_ticks}</td>
+      <td>${esc((f.service_ticks||[]).join(","))}</td>
+      <td>${esc((f.overhead_ticks||[]).join(","))||"—"}</td>
+      <td>${esc((f.paused_ticks||[]).join(","))||"—"}</td>
+      <td>${f.finish_bottleneck_tick??"—"}</td>
+      <td>${f.delivery_tick??"—"}${f.kind==='control'&&f.latest_delivery?` ≤${f.latest_delivery} ${f.meets_latest_delivery?'<span class="ok">✓</span>':'<span class="bad">✗</span>'}`:""}</td>
+      <td>${esc(f.state_zh||f.state)}</td></tr>`).join("")}
+  </table>`;
+
+  // 逐拍（只展示已实际执行的拍）
+  const ticks = d.ticks||[];
+  document.getElementById("ticksView").innerHTML = ticks.map((tk,i)=>`
+    <div class="tickcard ${i===ticks.length-1?'latest':''}">
+      <b>第 ${tk.tick} 拍</b>
+      <span class="badge ${kindClass(tk.bottleneck.occupant_kind)}">${esc(tk.bottleneck.occupant_kind_zh)}${tk.bottleneck.occupant?(" · "+esc(tk.bottleneck.occupant)):""}</span>
+      ${(tk.arrivals||[]).length?`<span class="badge idle">到入口：${esc(tk.arrivals.join(","))}</span>`:""}
+      ${(tk.deliveries||[]).map(x=>`<span class="badge normal">送达 ${esc(x.frame_id)}@${x.delivery_tick}</span>`).join("")}
+      <div class="muted">${esc(tk.bottleneck.detail_zh)}</div>
+    </div>`).join("") || `<p class="muted">尚未推进拍（Gantt 与帧表展示的是当前安排下的全程计划）。</p>`;
+}
+
+loadFixtures();
+</script>
+</body>
+</html>
